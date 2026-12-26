@@ -79,12 +79,16 @@ test('NotificationScheduler & PluginManager: dynamic install, access checks, ret
   const ctx = await setupNotifications();
   const { db, tempPluginsDir, calendars, events, plugins, scheduler, owner, stranger } = ctx;
   try {
+    // Use future timestamps relative to now so reminders start in 'pending' regardless of test date
+    const baseMs = Date.now() + 24 * 60 * 60 * 1000;
+    const isoAt = (offsetMinutes) => new Date(baseMs + offsetMinutes * 60 * 1000).toISOString();
+
     const cal = calendars.createCalendar(owner.id, { name: 'Личный', privacyLevel: 'private' });
     const ev = events.createEvent(owner.id, {
       calendarId: cal.id,
       title: 'Важный созвон',
-      startAt: '2026-12-20T12:00:00.000Z',
-      endAt: '2026-12-20T13:00:00.000Z',
+      startAt: isoAt(0),
+      endAt: isoAt(60),
     });
 
     // Business rule #5: no reminder if user lacks access to event
@@ -151,12 +155,12 @@ test('NotificationScheduler & PluginManager: dynamic install, access checks, ret
     assert.equal(rem1.status, 'pending');
 
     // Rescheduling event updates reminder fire time automatically (Lab 4 rule)
-    events.updateEvent(owner.id, ev.id, { startAt: '2026-12-20T14:00:00.000Z', endAt: '2026-12-20T15:00:00.000Z' });
+    events.updateEvent(owner.id, ev.id, { startAt: isoAt(120), endAt: isoAt(180) });
     const remAfterEdit = scheduler.getReminderById(rem1.id);
-    assert.equal(remAfterEdit.remind_at, '2026-12-20T13:30:00.000Z');
+    assert.equal(remAfterEdit.remind_at, isoAt(90));
 
     // Process due tick
-    await scheduler.processTick(new Date('2026-12-20T13:31:00.000Z'));
+    await scheduler.processTick(new Date(baseMs + 91 * 60 * 1000));
     assert.equal(scheduler.getReminderById(rem1.id).status, 'sent');
     assert.equal(scheduler.listQueue().length, 0);
 
@@ -169,12 +173,12 @@ test('NotificationScheduler & PluginManager: dynamic install, access checks, ret
     });
 
     // Attempt 1 -> retry_wait
-    await scheduler.processTick(new Date('2026-12-20T13:51:00.000Z'));
+    await scheduler.processTick(new Date(baseMs + 111 * 60 * 1000));
     assert.equal(scheduler.getReminderById(remFail.id).status, 'retry_wait');
     assert.equal(scheduler.listQueue().length, 1);
 
     // Attempt 2 (>= maxAttempts=2) -> failed & purged from active queue
-    await scheduler.processTick(new Date('2026-12-20T13:51:10.000Z'));
+    await scheduler.processTick(new Date(baseMs + 111 * 60 * 1000 + 10 * 1000));
     assert.equal(scheduler.getReminderById(remFail.id).status, 'failed');
     assert.equal(scheduler.listQueue().length, 0);
 
